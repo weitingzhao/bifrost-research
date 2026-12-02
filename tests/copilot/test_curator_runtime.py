@@ -51,6 +51,8 @@ def test_trust_l0_requires_batch_mode(monkeypatch):
 def test_trust_l0_override(monkeypatch):
     monkeypatch.setenv("BIFROST_LOOP_BATCH_MODE", "1")
     monkeypatch.setenv("BIFROST_LOOP_TRUST_L0_OVERRIDE", "1")
+    # A developer's machine: inside a cluster the override is ignored.
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
     assert trust_l0_research_loop_batch() is True
 
 

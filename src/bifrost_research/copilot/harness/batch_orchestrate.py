@@ -7,7 +7,6 @@ order_intent (narrow whitelist via RESEARCH_AUTO_APPROVE_KINDS).
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from bifrost_research.copilot.harness.batch import RESEARCH_AUTO_APPROVE_KINDS, approve_all_for_run
@@ -18,6 +17,7 @@ from bifrost_research.copilot.harness.trust_gate import (
     batch_mode_enabled,
     matrix_level,
     trust_l0_research_loop_batch,
+    trust_override_active,
 )
 from bifrost_research.copilot.curator.runtime import run_curator_for_run
 from bifrost_research.repositories import objective as obj_repo
@@ -28,11 +28,7 @@ logger = logging.getLogger(__name__)
 def trust_status() -> dict[str, Any]:
     """Observable Trust gate for Console / API."""
     env_on = batch_mode_enabled()
-    override = os.environ.get("BIFROST_LOOP_TRUST_L0_OVERRIDE", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    override = trust_override_active()
     level = matrix_level()
     matrix_l0 = level == "L0"
     l0 = trust_l0_research_loop_batch()

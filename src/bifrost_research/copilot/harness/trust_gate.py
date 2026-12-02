@@ -63,9 +63,23 @@ def trust_l0_research_loop_batch() -> bool:
     """
     if not batch_mode_enabled():
         return False
-    if os.environ.get("BIFROST_LOOP_TRUST_L0_OVERRIDE", "").strip() in ("1", "true", "yes"):
+    if trust_override_active():
         return True
     return matrix_level() == "L0"
 
 
-__all__ = ["SKILL_ID", "batch_mode_enabled", "matrix_level", "trust_l0_research_loop_batch"]
+def trust_override_active() -> bool:
+    """BIFROST_LOOP_TRUST_L0_OVERRIDE skips the matrix on a developer's
+    machine only. Inside a cluster (KUBERNETES_SERVICE_HOST set) it is
+    ignored, with a warning: there the Owner's matrix decides."""
+    if os.environ.get("BIFROST_LOOP_TRUST_L0_OVERRIDE", "").strip().lower() not in ("1", "true", "yes"):
+        return False
+    if os.environ.get("KUBERNETES_SERVICE_HOST"):
+        logging.getLogger(__name__).warning(
+            "BIFROST_LOOP_TRUST_L0_OVERRIDE is set inside a cluster and is ignored; the trust matrix decides"
+        )
+        return False
+    return True
+
+
+__all__ = ["SKILL_ID", "batch_mode_enabled", "matrix_level", "trust_l0_research_loop_batch", "trust_override_active"]
