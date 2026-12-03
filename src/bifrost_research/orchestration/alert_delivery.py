@@ -38,7 +38,6 @@ _SEND_LIMIT = 10
 _ET = ZoneInfo("America/New_York")
 _SAFE_DEADLINE_ERRORS = {
     "calendar incomplete",
-    "calendar has duplicate dates",
     "no measured deadline in calendar window",
     "deadline history exceeds 14-day window; operator reconciliation required",
     "run deadline scan truncated",
@@ -212,7 +211,14 @@ def _discover(instance, state, now):
 
 
 def _calendar_fires(conn, now):
-    """Complete calendar, including closed days. Never infer holidays from missing bars."""
+    """Expected fires from the holiday feed. Never infer holidays from missing bars.
+
+    Reads raw_market.us_market_holiday, not dw_stock.dim_trading_calendar: the
+    dim is rebuilt by the nightly batch and ends at that batch's date, so a
+    failed batch left its own session missing and the monitor reported
+    "calendar incomplete" instead of the missed schedule (TD-304). The feed is
+    complete for a window only when it is loaded past the window's end.
+    """
     ny = now.astimezone(_ET)
     end = (
         ny.date()
@@ -223,25 +229,23 @@ def _calendar_fires(conn, now):
         end -= timedelta(days=1)
     start = end - timedelta(days=14)
     with conn.cursor() as cur:
+        cur.execute("SELECT max(holiday_date) FROM raw_market.us_market_holiday")
+        (loaded_to,) = cur.fetchone()
         cur.execute(
-            "SELECT trade_date, is_trading_day FROM dw_stock.dim_trading_calendar "
-            "WHERE trade_date BETWEEN %s AND %s ORDER BY trade_date",
+            "SELECT DISTINCT holiday_date FROM raw_market.us_market_holiday "
+            "WHERE status = 'closed' AND holiday_date BETWEEN %s AND %s",
             (start, end),
         )
-        rows = cur.fetchall()
-    days = dict(rows)
-    if len(days) != len(rows):
-        raise RuntimeError("calendar has duplicate dates")
+        closed = {row[0] for row in cur.fetchall()}
+    if loaded_to is None or loaded_to < end:
+        raise RuntimeError("calendar incomplete")
+    fires = []
     day = start
     while day <= end:
-        if day.weekday() < 5 and (day not in days or type(days[day]) is not bool):
-            raise RuntimeError("calendar incomplete")
+        if day.weekday() < 5 and day not in closed:
+            fires.append(datetime.combine(day, time(22, 30), tzinfo=_ET).astimezone(timezone.utc))
         day += timedelta(days=1)
-    return [
-        datetime.combine(day, time(22, 30), tzinfo=_ET).astimezone(timezone.utc)
-        for day, traded in sorted(days.items())
-        if traded and day.weekday() < 5
-    ]
+    return fires
 
 
 def _schedule_alert(fire, now):
@@ -333,8 +337,8 @@ def _read_calendar(now):
 @sensor(
     name=SENSOR_NAME,
     minimum_interval_seconds=60,
-    default_status=DefaultSensorStatus.STOPPED,
-    description="Durable failure delivery and daily deadline monitor; enable only after approved cutover.",
+    default_status=DefaultSensorStatus.RUNNING,
+    description="Durable failure delivery and daily deadline monitor (TD-304).",
 )
 def bifrost_alert_delivery(context: SensorEvaluationContext):
     now = datetime.now(timezone.utc)

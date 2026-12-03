@@ -402,8 +402,9 @@ def _attach_alert_delivery(conn: Any, data: dict[str, Any]) -> dict[str, Any]:
                 age = now - float(state['checked_at'])
                 pending = len(state['pending'])
                 oldest = max((now - item['queued_at'] for item in state['pending'].values()), default=0)
-                # This sensor defaults STOPPED: DECLARED_IN_CODE is not enabled.
-                measured = (status == 'RUNNING' and 0 <= age <= 300 and not pending
+                # TD-304: the sensor defaults RUNNING, which Dagster stores as
+                # DECLARED_IN_CODE; an explicit stop in the UI stores STOPPED.
+                measured = (status in ('RUNNING', 'DECLARED_IN_CODE') and 0 <= age <= 300 and not pending
                             and not state['source_error'] and not state['deadline_error']
                             and not state['scan_blocked'] and not state['incidents'])
                 detail = (f'alert retry/deadline monitor {status}: pending={pending}, '

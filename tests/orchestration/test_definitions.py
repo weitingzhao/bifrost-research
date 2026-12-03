@@ -260,8 +260,12 @@ def test_definitions_include_the_failure_sensor() -> None:
         defs = build_definitions()
     assert "bifrost_run_failure_alert" in {s.name for s in defs.sensors}
     from dagster import DefaultSensorStatus
-    durable = next(s for s in defs.sensors if s.name == "bifrost_alert_delivery")
-    assert durable.default_status == DefaultSensorStatus.STOPPED
+    by_name = {s.name: s for s in defs.sensors}
+    # TD-304 cutover: one sender at a time. The old two stay registered so a
+    # rollback is flipping these defaults back.
+    assert by_name["bifrost_alert_delivery"].default_status == DefaultSensorStatus.RUNNING
+    assert by_name["bifrost_run_failure_alert"].default_status == DefaultSensorStatus.STOPPED
+    assert by_name["bifrost_asset_check_alert"].default_status == DefaultSensorStatus.STOPPED
 
 
 def test_every_whitelisted_job_resolves_its_assets() -> None:

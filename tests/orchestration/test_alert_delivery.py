@@ -307,8 +307,7 @@ def test_tick_recovery_cancels_obsolete_firing_before_send(monkeypatch):
 def test_calendar_weekend_holiday_and_dst_are_measured():
     # Monday after DST ends: 22:30 EST is 03:30 UTC. Holiday remains closed.
     now = datetime(2026, 11, 3, 12, tzinfo=timezone.utc)
-    rows = [(date(2026, 10, 19) + timedelta(days=i), True) for i in range(15)]
-    rows = [(d, d.weekday() < 5 and d != date(2026, 10, 30)) for d, _ in rows]
+    feed = {"loaded_to": date(2027, 12, 24), "closed": [(date(2026, 10, 30),)]}
 
     class Cursor:
         def __enter__(self):
@@ -320,16 +319,49 @@ def test_calendar_weekend_holiday_and_dst_are_measured():
         def execute(self, *a):
             pass
 
+        def fetchone(self):
+            return (feed["loaded_to"],)
+
         def fetchall(self):
-            return rows
+            return feed["closed"]
 
     conn = SimpleNamespace(cursor=lambda: Cursor())
     fires = delivery._calendar_fires(conn, now)
     assert fires[-1].isoformat() == "2026-11-03T03:30:00+00:00"
     assert all(f.astimezone(delivery._ET).date() != date(2026, 10, 30) for f in fires)
-    rows.pop()
+    assert all(f.astimezone(delivery._ET).weekday() < 5 for f in fires)
+    feed["loaded_to"] = date(2026, 11, 1)
     with pytest.raises(RuntimeError, match="calendar incomplete"):
         delivery._calendar_fires(conn, now)
+    feed["loaded_to"] = None
+    with pytest.raises(RuntimeError, match="calendar incomplete"):
+        delivery._calendar_fires(conn, now)
+
+
+def test_calendar_does_not_need_the_batch_it_watches():
+    # TD-304, 2026-12-03: the dim ended at the nightly batch's own date, so a
+    # failed batch hid its own missed deadline. The feed alone must yield the
+    # session that batch was due for.
+    now = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)  # 01:00 ET, deadline due
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def execute(self, sql, *a):
+            assert "dim_trading_calendar" not in sql
+
+        def fetchone(self):
+            return (date(2027, 12, 24),)
+
+        def fetchall(self):
+            return []
+
+    fires = delivery._calendar_fires(SimpleNamespace(cursor=lambda: Cursor()), now)
+    assert fires[-1].astimezone(delivery._ET).date() == date(2026, 12, 3)
 
 
 def test_send_budget_is_bounded(monkeypatch):

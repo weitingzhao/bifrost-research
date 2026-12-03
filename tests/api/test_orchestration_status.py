@@ -202,7 +202,7 @@ def test_unreadable_output_checks_never_report_healthy():
     ('missing','caution'), ('stopped','caution'), ('stale','caution'),
     ('pending','caution'), ('calendar','caution'), ('source','caution'),
     ('full','caution'), ('missed','caution'), ('unknown','caution'),
-    ('corrupt','caution'), ('declared','caution'), ('measured','healthy'),
+    ('corrupt','caution'), ('declared','healthy'), ('measured','healthy'),
 ])
 def test_alert_retry_health_never_falsely_green(condition, expected):
     import json
@@ -224,6 +224,8 @@ def test_alert_retry_health_never_falsely_green(condition, expected):
         state['incidents']['x'] = True
     status = 'STOPPED' if condition == 'stopped' else ('UNKNOWN' if condition == 'unknown' else 'RUNNING')
     if condition == 'declared':
+        # TD-304 cutover 2026-12-03: code default RUNNING is stored this way;
+        # counting it unmeasured would keep the alert_delivery probe at 0.
         status = 'DECLARED_IN_CODE'
     rows = [] if condition == 'missing' else [(status,'broken' if condition == 'corrupt' else json.dumps(state))]
     class Cursor:

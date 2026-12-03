@@ -73,7 +73,7 @@ def post_alert(payload: list[dict], *, base_url: str | None = None, timeout: flo
 
 @run_failure_sensor(
     name="bifrost_run_failure_alert",
-    default_status=DefaultSensorStatus.RUNNING,
+    default_status=DefaultSensorStatus.STOPPED,  # TD-304: replaced by bifrost_alert_delivery
     description="POST a BifrostDagsterRunFailed alert to Alertmanager for every failed run.",
 )
 def bifrost_run_failure_alert(context: RunFailureSensorContext) -> None:
@@ -147,7 +147,7 @@ def asset_check_payload(
 @run_status_sensor(
     run_status=DagsterRunStatus.SUCCESS,
     name="bifrost_asset_check_alert",
-    default_status=DefaultSensorStatus.RUNNING,
+    default_status=DefaultSensorStatus.STOPPED,  # TD-304: replaced by bifrost_alert_delivery
     description=(
         "POST a BifrostDagsterAssetCheckFailed alert for every ERROR-severity asset "
         "check that failed in a successful run (output checks do not fail the run)."
